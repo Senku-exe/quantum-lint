@@ -1,0 +1,21 @@
+name: "quantum-lint"
+description: "Zero-dependency OpenQASM 2.0 quantum circuit linter, depth/entanglement analyzer, and exact statevector equivalence checker."
+author: "Senku.exe"
+
+inputs:
+  args:
+    description: "CLI arguments passed to quantum-lint"
+    required: false
+    default: "--help"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install and run quantum-lint
+      shell: bash
+      env:
+        TOOL_ARGS: ${{ inputs.args }}
+      run: |
+        python -m pip install --quiet "${{ github.action_path }}"
+        # shellcheck disable=SC2086
+        quantum-lint $TOOL_ARGS
