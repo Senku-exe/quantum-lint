@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import ast
 import cmath
 import math
+import operator
 import re
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
@@ -89,11 +91,44 @@ def parse_qasm(source: str) -> Tuple[int, List[Op], List[dict]]:
         ops.append(Op(gname, qidxs, params, lineno))
     return n_qubits, ops, issues
 
+_BIN_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Pow: operator.pow,
+}
+_UNARY_OPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def _eval_ast_node(node: ast.AST) -> float:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return float(node.value)
+    if isinstance(node, ast.Name) and node.id == "pi":
+        return math.pi
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
+        return float(_UNARY_OPS[type(node.op)](_eval_ast_node(node.operand)))
+    if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
+        left = _eval_ast_node(node.left)
+        right = _eval_ast_node(node.right)
+        if isinstance(node.op, ast.Pow) and abs(right) > 100:
+            raise ValueError(f"Exponent out of safe bounds: {right}")
+        return float(_BIN_OPS[type(node.op)](left, right))
+    raise ValueError(f"Unsupported angle expression syntax: {type(node).__name__}")
+
+
 def eval_angle(expr: str) -> float:
-    safe = expr.replace("pi", str(math.pi))
-    if not re.match(r"^[0-9eE+\-*/().\s]+$", safe):
-        raise ValueError(f"Unsafe angle expression: {expr}")
-    return float(eval(safe, {"__builtins__": {}}, {}))
+    text = expr.strip()
+    if not text:
+        raise ValueError("Empty angle expression")
+    try:
+        tree = ast.parse(text, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"Unsafe angle expression: {expr}") from exc
+    return float(_eval_ast_node(tree.body))
 
 def simulate(n_qubits: int, ops: List[Op]) -> List[complex]:
     if n_qubits > 12:
